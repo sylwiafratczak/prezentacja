@@ -1,24 +1,281 @@
 ---
-title: "prezentacja"
-format: revealjs
-editor: visual
+title: "Piecza zastępcza w Polsce w 2023 roku"
+subtitle: "Analiza tablic dodatkowych GUS według województw"
+author: "Sylwia Frątczak"
+date: today
+lang: pl
+bibliography: references.bib
+format:
+  revealjs:
+    slide-number: c/t
+    progress: true
+    footer: "Ćwiczenia Quarto – piecza zastępcza (GUS, 2023)"
+    code-fold: true
+    embed-resources: true
+    transition: slide
+execute:
+  echo: true
+  warning: false
+  message: false
 ---
 
-## Quarto
+## Cel analizy i źródło danych
 
-Quarto enables you to weave together content and executable code into a finished presentation. To learn more about Quarto presentations see <https://quarto.org/docs/presentations/>.
+- W prezentacji sprawdzamy, **ilu dzieci dotyczy piecza zastępcza**, jakie formy opieki dominują i jak różnią się **województwa**.
+- Źródło: plik GUS **„Piecza zastępcza w 2023 r. – tablice dodatkowe”** [@gus2023t].
+- Dane obejmują 4 tablice: pieczę rodzinną i instytucjonalną (liczba rodzin/placówek oraz dzieci/wychowanków).
+- Stan na **31 grudnia 2023 r.**
 
-## Bullets
-
-When you click the **Render** button a document will be generated that includes:
-
--   Content authored with markdown
--   Output from executable code
-
-## Code
-
-When you click the **Render** button a presentation will be generated that includes both content and the output of embedded code. You can embed code like this:
+## Wczytanie i przygotowanie danych
 
 ```{r}
-1 + 1
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(readxl)
+library(knitr)
+
+plik <- "dane/piecza_zastepcza_2023_tablice.xlsx"
+
+wczytaj <- function(arkusz, nazwy) {
+  read_excel(plik, sheet = arkusz, skip = 3, col_names = FALSE, na = "–") |>
+    select(seq_along(nazwy)) |>
+    setNames(nazwy) |>
+    mutate(across(-wojewodztwo, ~ replace_na(as.numeric(.x), 0)))
+}
+
+n_rodz <- c("wojewodztwo", "ogolem", "rodziny_ogolem", "spokrewnione",
+            "niezawodowe", "zawodowe", "specjalistyczne", "pogotowie", "rdd")
+n_inst <- c("wojewodztwo", "ogolem", "owu_ogolem", "socjalizacyjne",
+            "interwencyjne", "specjalistyczno_terapeutyczne", "rodzinne",
+            "laczace", "regionalne", "preadopcyjne")
+
+rodziny  <- wczytaj(1, n_rodz)
+dzieci   <- wczytaj(2, n_rodz)
+placowki <- wczytaj(3, n_inst)
+wychow   <- wczytaj(4, n_inst)
+
+pl <- function(t) filter(t, wojewodztwo == "Polska")
+woj <- function(t) filter(t, wojewodztwo != "Polska")
+
+glimpse(dzieci)
 ```
+
+- W tablicach 3 i 4 znak „–” traktujemy jako **0**.
+- Wiersz `Polska` to dane ogólnopolskie, a pozostałe 16 wierszy to województwa.
+
+## Zestawienie krajowe: rodziny i dzieci {.smaller}
+
+```{r}
+#| echo: false
+#| label: tbl-polska
+#| tbl-cap: "Formy rodzinnej pieczy zastępczej w Polsce, stan na 31.12.2023"
+typy <- c("spokrewnione", "niezawodowe", "zawodowe",
+          "specjalistyczne", "pogotowie", "rdd")
+
+tibble(
+  Forma = c("Spokrewnione", "Niezawodowe", "Zawodowe",
+            "Zawodowe specjalistyczne", "Pogotowia rodzinne",
+            "Rodzinne domy dziecka"),
+  Rodziny = unname(unlist(pl(rodziny)[typy])),
+  Dzieci  = unname(unlist(pl(dzieci)[typy]))
+) |>
+  mutate(Srednia_na_rodzine = round(Dzieci / Rodziny, 2)) |>
+  kable()
+```
+
+## Najważniejsze wnioski z tabeli
+
+1. W rodzinnej pieczy zastępczej było **`r format(pl(dzieci)$ogolem, scientific = FALSE)`** dzieci, a rodzin zastępczych **`r format(pl(rodziny)$rodziny_ogolem, scientific = FALSE)`**.
+2. **Rodziny spokrewnione** są najliczniejsze (**`r format(pl(rodziny)$spokrewnione, scientific = FALSE)`**), ale przypada w nich średnio **`r round(pl(dzieci)$spokrewnione / pl(rodziny)$spokrewnione, 1)`** dziecka.
+3. W **rodzinnych domach dziecka** jest średnio **`r round(pl(dzieci)$rdd / pl(rodziny)$rdd, 1)`** dziecka na dom.
+
+::: {.callout-note}
+## Stan na 31 grudnia
+Liczby pokazują stan w dniu **31 grudnia 2023 r.**, a nie napływ dzieci w ciągu całego roku.
+:::
+
+## Gdzie wychowują się dzieci w pieczy zastępczej?
+
+```{r}
+#| label: fig-formy
+#| fig-cap: "Dzieci w pieczy zastępczej według formy opieki, Polska 2023"
+dz <- pl(dzieci)
+formy <- tibble(
+  Forma = c("Rodziny spokrewnione", "Rodziny niezawodowe", "Rodziny zawodowe",
+            "Rodzinne domy dziecka", "Piecza instytucjonalna"),
+  Dzieci = c(dz$spokrewnione, dz$niezawodowe,
+             dz$zawodowe + dz$specjalistyczne + dz$pogotowie,
+             dz$rdd, pl(wychow)$ogolem)
+)
+razem <- sum(formy$Dzieci)
+
+ggplot(formy, aes(x = reorder(Forma, Dzieci), y = Dzieci)) +
+  geom_col(fill = "#1b9e77") +
+  geom_text(aes(label = Dzieci), hjust = -0.1) +
+  coord_flip() +
+  ylim(0, max(formy$Dzieci) * 1.12) +
+  labs(x = NULL, y = "Liczba dzieci") +
+  theme_minimal()
+```
+
+## Interpretacja wykresu: formy opieki
+
+- Łącznie w pieczy zastępczej przebywało **`r format(razem, scientific = FALSE)`** dzieci [@gus2023t].
+- Piecza **rodzinna** obejmowała **`r round(pl(dzieci)$ogolem / razem * 100, 1)`%** dzieci, a **instytucjonalna** **`r round(pl(wychow)$ogolem / razem * 100, 1)`%**.
+- Największą grupą są dzieci w **rodzinach spokrewnionych** (**`r round(dz$spokrewnione / razem * 100, 1)`%**).
+
+## Dzieci w rodzinnej pieczy według województw
+
+```{r}
+#| label: fig-woj
+#| fig-cap: "Dzieci w rodzinnej pieczy zastępczej według województw, 2023"
+dz_w <- woj(dzieci)
+rank_dz <- arrange(dz_w, desc(ogolem))
+
+ggplot(dz_w, aes(x = reorder(wojewodztwo, ogolem), y = ogolem)) +
+  geom_col(fill = "#d95f02") +
+  geom_text(aes(label = ogolem), hjust = -0.1, size = 3.5) +
+  coord_flip() +
+  ylim(0, max(dz_w$ogolem) * 1.12) +
+  labs(x = NULL, y = "Liczba dzieci") +
+  theme_minimal()
+```
+
+## Interpretacja wykresu: różnice regionalne
+
+- Najwięcej dzieci w pieczy rodzinnej jest w województwach **`r rank_dz$wojewodztwo[1]`** (`r rank_dz$ogolem[1]`) i **`r rank_dz$wojewodztwo[2]`** (`r rank_dz$ogolem[2]`).
+- Najmniej: **`r rank_dz$wojewodztwo[16]`** (`r rank_dz$ogolem[16]`).
+- Liczby bezwzględne zależą od wielkości regionu.
+
+## Rodziny spokrewnione w województwach
+
+::: columns
+::: {.column width="54%"}
+```{r}
+#| echo: false
+#| label: fig-sp
+#| fig-cap: "Udział rodzin spokrewnionych wśród rodzin zastępczych (%)"
+sp <- woj(rodziny) |>
+  mutate(udzial = round(spokrewnione / rodziny_ogolem * 100, 1)) |>
+  arrange(desc(udzial))
+
+ggplot(sp, aes(x = reorder(wojewodztwo, udzial), y = udzial)) +
+  geom_col(fill = "#7570b3") +
+  geom_text(aes(label = udzial), hjust = -0.1, size = 3.2) +
+  coord_flip() +
+  ylim(0, max(sp$udzial) * 1.12) +
+  labs(x = NULL, y = "Udział (%)") +
+  theme_minimal()
+```
+:::
+
+::: {.column width="46%"}
+### Rodzina spokrewniona dominuje
+
+- W kraju to **`r round(pl(rodziny)$spokrewnione / pl(rodziny)$rodziny_ogolem * 100, 1)`%** rodzin zastępczych.
+- Najwyższy udział: **`r sp$wojewodztwo[1]`** (`r sp$udzial[1]`%).
+- Najniższy: **`r sp$wojewodztwo[16]`** (`r sp$udzial[16]`%).
+:::
+:::
+
+## Pięć województw z największą liczbą dzieci
+
+```{r}
+#| echo: false
+dz_w |>
+  arrange(desc(ogolem)) |>
+  slice_head(n = 5) |>
+  mutate(
+    Miejsce = row_number(),
+    Udzial_procent = round(ogolem / pl(dzieci)$ogolem * 100, 1)
+  ) |>
+  select(Miejsce, Województwo = wojewodztwo, Dzieci_rodzinna = ogolem, Udzial_procent) |>
+  kable()
+```
+
+## Piecza rodzinna i instytucjonalna w województwach
+
+```{r}
+#| label: fig-piecza
+#| fig-cap: "Dzieci w pieczy rodzinnej i instytucjonalnej według województw, 2023"
+dz_w |>
+  select(wojewodztwo, Rodzinna = ogolem) |>
+  left_join(select(woj(wychow), wojewodztwo, Instytucjonalna = ogolem), by = "wojewodztwo") |>
+  pivot_longer(-wojewodztwo, names_to = "Forma", values_to = "Dzieci") |>
+  ggplot(aes(x = reorder(wojewodztwo, Dzieci, FUN = sum), y = Dzieci, fill = Forma)) +
+  geom_col() +
+  coord_flip() +
+  labs(x = NULL, y = "Liczba dzieci") +
+  theme_minimal()
+```
+
+- Wysokość słupka to łączna liczba dzieci w pieczy zastępczej w województwie [@gus2023t].
+
+## Udział pieczy instytucjonalnej w województwach {.smaller}
+
+```{r}
+udzialy <- dz_w |>
+  select(wojewodztwo, rodzinna = ogolem) |>
+  left_join(select(woj(wychow), wojewodztwo, instytucjonalna = ogolem), by = "wojewodztwo") |>
+  mutate(udzial = round(instytucjonalna / (rodzinna + instytucjonalna) * 100, 1)) |>
+  arrange(desc(udzial))
+
+udzialy |>
+  slice_head(n = 5) |>
+  select(Województwo = wojewodztwo, Udzial_instytucjonalna = udzial) |>
+  kable()
+```
+
+- Najwyższy udział pieczy instytucjonalnej ma województwo **`r udzialy$wojewodztwo[1]`**.
+- W kraju wynosi on **`r round(pl(wychow)$ogolem / razem * 100, 1)`%**.
+
+## Wielkość placówek opiekuńczo-wychowawczych
+
+```{r}
+#| label: fig-plac
+#| fig-cap: "Średnia liczba wychowanków na placówkę według województw, 2023"
+srednia <- woj(placowki) |>
+  select(wojewodztwo, placowki = ogolem) |>
+  left_join(select(woj(wychow), wojewodztwo, wychowankowie = ogolem), by = "wojewodztwo") |>
+  mutate(srednia = round(wychowankowie / placowki, 1)) |>
+  arrange(desc(srednia))
+
+ggplot(srednia, aes(x = reorder(wojewodztwo, srednia), y = srednia)) +
+  geom_col(fill = "#e7298a") +
+  geom_text(aes(label = srednia), hjust = -0.1, size = 3.5) +
+  coord_flip() +
+  ylim(0, max(srednia$srednia) * 1.12) +
+  labs(x = NULL, y = "Wychowankowie na placówkę") +
+  theme_minimal()
+```
+
+## Interpretacja wykresu: placówki
+
+- W Polsce działało **`r pl(placowki)$ogolem`** placówek i było **`r format(pl(wychow)$ogolem, scientific = FALSE)`** wychowanków (średnio **`r round(pl(wychow)$ogolem / pl(placowki)$ogolem, 1)`** na placówkę).
+- Największą średnią ma **`r srednia$wojewodztwo[1]`** (`r srednia$srednia[1]`), a najmniejszą **`r srednia$wojewodztwo[16]`** (`r srednia$srednia[16]`). - Najwięcej jest placówek **socjalizacyjnych** (**`r pl(placowki)$socjalizacyjne`**).
+
+## Cytaty i źródła danych
+
+> Większość dzieci w pieczy zastępczej wychowuje się w rodzinach, ale duża część nadal przebywa w placówkach.
+>
+> — opracowanie własne na podstawie [@gus2023t]
+
+- Dane pochodzą z tablic dodatkowych GUS według stanu na **31 grudnia 2023 r.**
+
+## Ograniczenia zbioru danych
+
+- **Jeden rok:** dane dotyczą wyłącznie 2023 r.
+- **Liczby bezwzględne:** brak przeliczenia na liczbę dzieci w populacji województwa.
+- **Brak danych o dzieciach:** brak wieku, przyczyn umieszczenia w pieczy oraz informacji o adopcjach.
+
+## Podsumowanie
+
+- W 2023 r. w pieczy zastępczej było **`r format(razem, scientific = FALSE)`** dzieci, w tym **`r round(pl(dzieci)$ogolem / razem * 100, 1)`%** w pieczy rodzinnej.
+- Dominują **rodziny spokrewnione**, a sytuacja różni się między województwami.
+- Wykresy (`ggplot2`) [@ggplot2] i tabele w Quarto ułatwiają porównanie regionów.
+
+# Literatura
+
+::: {#refs}
+:::
